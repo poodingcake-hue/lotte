@@ -231,20 +231,41 @@ def save_to_data_json(scraped_data):
             'isMaster': False
         })
     
-    # Merge
-    data['items'] = master_items + new_schedules
-    
+    # Merge — 이번에 수집된 날짜만 교체하고, 수집되지 않은 오늘 이후 날짜는 기존 편성을 유지한다.
+    # (예전에는 기존 편성을 통째로 지워서, 일부 날짜만 수집된 실행 한 번에 나머지 날짜가 전부 사라졌다.)
+    today_str = get_kst_today()
+    scraped_dates = {s['dateKey'] for s in new_schedules}
+    kept_schedules = [
+        i for i in items
+        if not i.get('isMaster')
+        and i.get('dateKey')
+        and i['dateKey'] >= today_str
+        and i['dateKey'] not in scraped_dates
+    ]
+    kept_dates = sorted({i['dateKey'] for i in kept_schedules})
+
+    data['items'] = master_items + sorted(
+        kept_schedules + new_schedules, key=lambda i: i.get('date') or ''
+    )
+
     with open(data_path, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
-        
-    print(f'성공: 총 {len(new_schedules)}개의 편성표를 data.json에 병합했습니다.')
+
+    print(f'성공: 수집 {len(new_schedules)}건 ({len(scraped_dates)}일: {", ".join(sorted(scraped_dates))})')
+    if kept_schedules:
+        print(f'  미수집 날짜 기존 편성 유지 {len(kept_schedules)}건 ({", ".join(kept_dates)})')
+    if len(scraped_dates) < 2:
+        print(f'⚠️ 경고: {len(scraped_dates)}일치만 수집됨 (목표 {COLLECT_DAYS}일). 사이트 구조나 탭 클릭을 확인하세요.')
 
 if __name__ == "__main__":
     try:
         scraped_data = asyncio.run(scrape_lotte_schedule())
-        if scraped_data:
-            save_to_data_json(scraped_data)
-        else:
-            print('수집 데이터 없음.')
     except Exception as e:
         print(f'치명적 오류: {e}')
+        sys.exit(1)
+    if not scraped_data:
+        # 0건이면 실패로 끝내서 Actions에 빨간불이 들어오게 한다 (조용히 멈추는 것 방지).
+        # 실패한 실행은 중복 실행 체크에서 제외되므로 같은 시간대 :37 실행이 다시 시도한다.
+        print('수집 데이터 없음.')
+        sys.exit(1)
+    save_to_data_json(scraped_data)
