@@ -58,6 +58,26 @@ async def scrape_lotte_schedule():
             await stealth.apply_stealth_async(context)
         
         page = await context.new_page()
+
+        # 편성 API 확인용: 페이지가 호출하는 데이터 요청(XHR/fetch)을 로그로 남긴다.
+        seen_api = set()
+
+        async def log_api(res):
+            try:
+                req = res.request
+                if req.resource_type not in ("xhr", "fetch") or "lotteimall" not in req.url:
+                    return
+                key = (req.method, req.url, req.post_data)
+                if key in seen_api or len(seen_api) >= 80:
+                    return
+                seen_api.add(key)
+                body = re.sub(r"\s+", " ", await res.text())
+                print(f"[API] {res.status} {req.method} {req.url} post={(req.post_data or '')[:300]} "
+                      f"type={res.headers.get('content-type', '')} len={len(body)} body={body[:400]}")
+            except Exception as e:
+                print(f"[API] 응답 읽기 실패: {res.url} {e}")
+
+        page.on("response", log_api)
         
         if USE_NEW_STEALTH is False:
             await stealth_async(page)
@@ -256,6 +276,7 @@ def save_to_data_json(scraped_data):
         print(f'  미수집 날짜 기존 편성 유지 {len(kept_schedules)}건 ({", ".join(kept_dates)})')
     if len(scraped_dates) < 2:
         print(f'⚠️ 경고: {len(scraped_dates)}일치만 수집됨 (목표 {COLLECT_DAYS}일). 사이트 구조나 탭 클릭을 확인하세요.')
+    return len(scraped_dates)
 
 if __name__ == "__main__":
     try:
@@ -268,4 +289,8 @@ if __name__ == "__main__":
         # 실패한 실행은 중복 실행 체크에서 제외되므로 같은 시간대 :37 실행이 다시 시도한다.
         print('수집 데이터 없음.')
         sys.exit(1)
-    save_to_data_json(scraped_data)
+    collected_days = save_to_data_json(scraped_data)
+    if not collected_days or collected_days < 2:
+        # 당일치만 수집된 경우도 실패로 표시한다. 수집된 만큼은 이미 저장했고,
+        # 워크플로의 커밋 단계는 이 실패와 무관하게 실행된다.
+        sys.exit(1)

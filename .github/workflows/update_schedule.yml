@@ -69,6 +69,8 @@ jobs:
       run: python scripts/update_schedule.py
 
     - name: 변경된 data.json 커밋 및 푸시
+      # 일부 날짜만 수집돼 위 단계가 실패로 끝나도, 수집된 만큼은 커밋한다.
+      if: ${{ !cancelled() }}
       run: |
         git config --local user.name "github-actions[bot]"
         git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
