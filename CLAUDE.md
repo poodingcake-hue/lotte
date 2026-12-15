@@ -4,7 +4,7 @@
 
 - `frontend/` — React + Vite + TypeScript, GitHub Pages 배포 (`base: /lotte/`)
 - `backend/` — Cloudflare Worker + D1(`lotte-db`) + R2(`lotte-images`)
-- `scripts/update_schedule.py` — 롯데아이몰 편성표 크롤러 (Playwright)
+- `scripts/update_schedule.py` — 롯데아이몰 라이브TV 편성표 크롤러 (공개 JSON, 표준 라이브러리만 사용)
 - `update_weather.py` — 기상청 단기예보 수집
 
 프론트는 정적 파일(`data.json`, `weather.json`)을 런타임에 fetch하고,
@@ -80,8 +80,8 @@ npx wrangler d1 time-travel info lotte-db
 `deploy.yml`에 `workflow_run` 트리거가 필요합니다. 봇이 `GITHUB_TOKEN`으로 만든 푸시는
 `push` 이벤트를 트리거하지 않기 때문입니다 (Actions 루프 방지 규칙).
 
-`update_schedule.py`는 **수집 0건이어도 정상 종료(exit 0)** 합니다.
-롯데가 사이트 구조를 바꾸면 초록불인 채로 편성표가 조용히 멈춥니다.
+`update_schedule.py`는 수집 0건이거나 1일치 이하만 수집되면 **실패(exit 1)** 로 끝나
+Actions에 빨간불이 들어옵니다. 같은 시간대 :37 실행이 다시 시도합니다.
 
 ---
 

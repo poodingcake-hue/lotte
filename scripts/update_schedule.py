@@ -1,25 +1,32 @@
-import asyncio
+"""롯데아이몰 라이브TV 편성표 크롤러.
+
+편성표 페이지가 내부적으로 쓰는 공개 JSON(/main/scheduleLive.lotte?bdDate=YYYYMMDD)을
+직접 읽는다. 브라우저(Playwright)가 필요 없고 표준 라이브러리만 쓴다.
+
+수집 규칙 (예전 Playwright 버전과 동일):
+  - 오늘(KST)부터 COLLECT_DAYS일치
+  - 방송 1건당 [메인 상품] + ['함께 방송하는 상품'들]  ('함께 사면 좋은 상품'은 제외)
+  - 날짜 탭 앞에 붙는 '전날 밤' 방송 제외 (sdate가 그 날짜인 방송만)
+  - 02:00 ~ 04:59 시작 방송 제외
+"""
+import os
 import re
 import sys
-import os
-import csv
 import json
+import time
+import urllib.request
 from datetime import datetime, timedelta, timezone
-from playwright.async_api import async_playwright
-
-# --- [1] 라이브러리 버전에 따른 호환성 처리 ---
-try:
-    from playwright_stealth import Stealth
-    USE_NEW_STEALTH = True
-except ImportError:
-    try:
-        from playwright_stealth import stealth_async
-        USE_NEW_STEALTH = False
-    except ImportError:
-        USE_NEW_STEALTH = None
 
 
 COLLECT_DAYS = 10  # 오늘부터 수집할 일수
+
+LIVE_URL = "https://www.lotteimall.com/main/scheduleLive.lotte?bdDate={}"
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Referer": "https://www.lotteimall.com/main/viewMain.lotte",
+    "Accept": "application/json, text/plain, */*",
+}
 
 
 # 한국 시간(KST) 기준 오늘 날짜 구하기
@@ -41,185 +48,78 @@ def clean_product_code(code_str):
 
 
 
-async def scrape_lotte_schedule():
-    all_results = []
-    today_str = get_kst_today()
-    print(f"시스템 알림: 오늘 날짜({today_str}) 기준 {COLLECT_DAYS}일치 수집 시작 (02:00~05:59 제외)")
-    
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
-        context = await browser.new_context(
-            viewport={'width': 1920, 'height': 1080},
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        )
-        
-        if USE_NEW_STEALTH is True:
-            stealth = Stealth()
-            await stealth.apply_stealth_async(context)
-        
-        page = await context.new_page()
-
-        # 편성 API 확인용: 페이지가 호출하는 데이터 요청(XHR/fetch)을 로그로 남긴다.
-        seen_api = set()
-
-        async def log_api(res):
-            try:
-                req = res.request
-                if req.resource_type not in ("xhr", "fetch") or "lotteimall" not in req.url:
-                    return
-                key = (req.method, req.url, req.post_data)
-                if key in seen_api or len(seen_api) >= 80:
-                    return
-                seen_api.add(key)
-                body = re.sub(r"\s+", " ", await res.text())
-                print(f"[API] {res.status} {req.method} {req.url} post={(req.post_data or '')[:300]} "
-                      f"type={res.headers.get('content-type', '')} len={len(body)} body={body[:400]}")
-            except Exception as e:
-                print(f"[API] 응답 읽기 실패: {res.url} {e}")
-
-        page.on("response", log_api)
-        
-        if USE_NEW_STEALTH is False:
-            await stealth_async(page)
-
+def fetch_live(bd_date, retries=3):
+    """하루치 라이브TV 편성 JSON의 방송 목록(prod)을 돌려준다."""
+    url = LIVE_URL.format(bd_date)
+    last = None
+    for attempt in range(1, retries + 1):
         try:
-            await page.goto("https://www.lotteimall.com/main/viewMain.lotte#/main/tvschedule.lotte", 
-                            wait_until="domcontentloaded", timeout=60000)
-            await page.wait_for_selector("ul.time_list", timeout=30000)
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=30) as res:
+                data = json.loads(res.read().decode("utf-8"))
+            if data.get("header", {}).get("resultCode") != "0000":
+                raise RuntimeError(f"resultCode={data.get('header')}")
+            return data["body"].get("prod") or []
         except Exception as e:
-            print(f"로딩 실패: {e}")
-            await browser.close()
-            return []
+            last = e
+            print(f"  {bd_date} 요청 실패 ({attempt}/{retries}): {e}")
+            time.sleep(3 * attempt)
+    raise RuntimeError(f"{bd_date} 수집 실패: {last}")
 
-        all_tabs = await page.query_selector_all("li.swiper-slide[data-date]")
-        start_idx = 0
-        for idx, tab in enumerate(all_tabs):
-            if await tab.get_attribute("data-date") == today_str:
-                start_idx = idx
-                break
 
-        for d_offset in range(COLLECT_DAYS):
-            target_idx = start_idx + d_offset
-            if target_idx >= len(all_tabs): break
-            
-            current_tabs = await page.query_selector_all("li.swiper-slide[data-date]")
-            tab = current_tabs[target_idx]
-            date_val = await tab.get_attribute("data-date")
-            
-            print(f"[{d_offset+1}/{COLLECT_DAYS}] {date_val} 수집 중...")
-            
-            try:
-                await tab.evaluate("el => el.click()") 
-                await asyncio.sleep(4) 
-                await page.wait_for_selector("ul.time_list", timeout=20000)
-                
-                time_list = await page.query_selector_all("ul.time_list > li")
+def clean_name(name):
+    # 화면 텍스트(inner_text)처럼 연속 공백을 하나로 줄인다.
+    return " ".join(str(name or "").split()) or "상품명 없음"
 
-                # 1차 패스: 방송 시각만 먼저 읽어 둔다
-                entries = []
-                for li in time_list:
-                    time_elem = await li.query_selector(".time")
-                    if not time_elem: continue
-                    time_text = await time_elem.inner_text()
-                    times = re.findall(r'\d{2}:\d{2}', time_text)
-                    entries.append((li, times[-1] if times else "00:00"))
 
-                # 롯데는 날짜 탭 맨 앞에 '전날 밤' 방송을 함께 노출한다. (오늘 탭도 마찬가지)
-                # 목록은 시간순이므로 시각이 처음으로 되감기는(=자정을 넘는) 지점을 찾아 그 앞을 잘라낸다.
-                # 앞쪽 시간대만 보고 판단하면 사이트가 '현재시각 이후'만 노출할 때 오후 방송이 통째로 날아가므로
-                # 되감김이 실제로 있을 때만, 그리고 앞 블록이 전부 오후/밤일 때만 전날 방송으로 간주한다.
-                start_pos = 0
-                for idx in range(1, len(entries)):
-                    if entries[idx][1] >= entries[idx - 1][1]:
-                        continue
-                    if all(int(t.split(':')[0]) >= 12 for _, t in entries[:idx]):
-                        start_pos = idx
-                        print(f"  전날 밤 방송 {idx}건 제외 (~{entries[idx - 1][1]})")
-                    break
+def scrape_lotte_schedule():
+    all_results = []
+    kst = timezone(timedelta(hours=9))
+    today = datetime.now(kst).date()
+    print(f"시스템 알림: 오늘 날짜({today}) 기준 {COLLECT_DAYS}일치 수집 시작 (02:00~04:59 제외)")
 
-                for li, time_only in entries[start_pos:]:
-                    hour = int(time_only.split(':')[0])
+    for d_offset in range(COLLECT_DAYS):
+        day = today + timedelta(days=d_offset)
+        date_val = day.strftime("%Y-%m-%d")
+        print(f"[{d_offset+1}/{COLLECT_DAYS}] {date_val} 수집 중...")
+        if d_offset:
+            time.sleep(1)  # 서버 부담 줄이기
+        try:
+            programs = fetch_live(day.strftime("%Y%m%d"))
+        except Exception as e:
+            print(f"{date_val} 오류: {e}")
+            continue
 
-                    # 02:00 ~ 05:59 방송 제외 로직
-                    if 2 <= hour <= 4:
-                        continue
-
-                    broadcast_datetime = f"{date_val} {time_only}"
-                    class_attr = await li.get_attribute("class")
-                    p_match = re.search(r'time_(\d+)', class_attr)
-                    if not p_match: continue
-                    program_id = p_match.group(1)
-                    
-                    program_container = await page.query_selector(f".program_{program_id}")
-                    if not program_container: continue
-                        
-                    main_name_elem = await program_container.query_selector("h3.name")
-                    main_name = (await main_name_elem.inner_text()).strip() if main_name_elem else "상품명 없음"
-                    
-                    noti_btn = await program_container.query_selector("button.noti")
-                    main_code = "코드없음"
-                    if noti_btn:
-                        bdct_class = await noti_btn.get_attribute("data-bdct-classnm")
-                        if bdct_class:
-                            code_m = re.search(r'(\d{8,})', bdct_class)
-                            if code_m: 
-                                main_code = clean_product_code(code_m.group(1))
-                    
-                    # [순서 변경] 상품코드, 방송일시, 상품명
-                    all_results.append([main_code, broadcast_datetime, main_name])
-
-                    # 관련 상품 처리
-                    related_sections = await program_container.query_selector_all(".related")
-                    for section in related_sections:
-                        title_elem = await section.query_selector("h4.title")
-                        if title_elem and "함께 방송하는 상품" in (await title_elem.inner_text()):
-                            more_btn = await section.query_selector("button.more")
-                            if more_btn and await more_btn.is_visible():
-                                try:
-                                    await more_btn.evaluate("el => el.click()")
-                                    await asyncio.sleep(2)
-                                    modal = await program_container.query_selector(".modal_wrap")
-                                    if modal:
-                                        items = await modal.query_selector_all(".modal_body .swiper_slide > div")
-                                        for item in items:
-                                            r_name_e = await item.query_selector(".name")
-                                            r_name = (await r_name_e.inner_text()).strip() if r_name_e else "상품명 없음"
-                                            img_elem = await item.query_selector("img")
-                                            r_code = "코드없음"
-                                            if img_elem:
-                                                src = await img_elem.get_attribute("data-src") or await img_elem.get_attribute("src")
-                                                code_m2 = re.search(r'/(\d{8,})_', src) if src else None
-                                                if code_m2: 
-                                                    r_code = clean_product_code(code_m2.group(1))
-                                            # [순서 변경] 상품코드, 방송일시, 상품명
-                                            all_results.append([r_code, broadcast_datetime, r_name])
-                                        await (await modal.query_selector("button.close")).evaluate("el => el.click()")
-                                except: pass
-                            else:
-                                rel_lis = await section.query_selector_all("ul.related_list > li")
-                                for item in rel_lis:
-                                    r_name_e = await item.query_selector(".name")
-                                    r_name = (await r_name_e.inner_text()).strip() if r_name_e else "상품명 없음"
-                                    img_elem = await item.query_selector("img")
-                                    r_code = "코드없음"
-                                    if img_elem:
-                                        src = await img_elem.get_attribute("data-src") or await img_elem.get_attribute("src")
-                                        code_m3 = re.search(r'/(\d{8,})_', src) if src else None
-                                        if code_m3: 
-                                            r_code = clean_product_code(code_m3.group(1))
-                                    # [순서 변경] 상품코드, 방송일시, 상품명
-                                    all_results.append([r_code, broadcast_datetime, r_name])
-                            break
-            except Exception as e:
-                print(f"{date_val} 오류: {e}")
+        n_prev = n_early = n_rows = 0
+        for p in programs:
+            # 롯데는 날짜 탭 맨 앞에 '전날 밤' 방송을 함께 노출한다 → 방송 시작일로 걸러낸다.
+            if p.get("sdate") != date_val:
+                n_prev += 1
+                continue
+            time_only = p.get("stime") or "00:00"
+            if not re.fullmatch(r"\d{2}:\d{2}", time_only):
+                continue
+            # 02:00 ~ 04:59 방송 제외
+            if 2 <= int(time_only[:2]) <= 4:
+                n_early += 1
                 continue
 
-        await browser.close()
-        return all_results
+            broadcast_datetime = f"{date_val} {time_only}"
+            # [순서] 상품코드, 방송일시, 상품명
+            all_results.append([clean_product_code(p.get("goodsNo")), broadcast_datetime,
+                                clean_name(p.get("name"))])
+            n_rows += 1
+            # '함께 방송하는 상품' (relatedAdd = '함께 사면 좋은 상품'은 수집하지 않음)
+            for r in p.get("related") or []:
+                all_results.append([clean_product_code(r.get("goodsNo")), broadcast_datetime,
+                                    clean_name(r.get("name"))])
+                n_rows += 1
+        print(f"  {n_rows}건 (전날 밤 방송 {n_prev}건, 02~04시 방송 {n_early}건 제외)")
+
+    return all_results
 
 
 def save_to_data_json(scraped_data):
-    import json
     data_path = os.path.join(os.path.dirname(__file__), '..', 'frontend', 'public', 'data.json')
     try:
         with open(data_path, 'r', encoding='utf-8') as f:
@@ -280,7 +180,7 @@ def save_to_data_json(scraped_data):
 
 if __name__ == "__main__":
     try:
-        scraped_data = asyncio.run(scrape_lotte_schedule())
+        scraped_data = scrape_lotte_schedule()
     except Exception as e:
         print(f'치명적 오류: {e}')
         sys.exit(1)
