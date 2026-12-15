@@ -2,10 +2,11 @@ name: Update Lotte Schedule
 
 on:
   schedule:
-    # GitHub은 정각 예약 실행을 자주 빼먹기 때문에, 매시간 2번(:07, :37) 깨워 두고
+    # 하루 2번: 한국 시간(KST) 오후 1시대 1번, 오후 10시대 1번 (각 시간대 안에서 랜덤한 시각)
+    # GitHub은 예약 실행을 가끔 빼먹기 때문에 각 시간대에 2번(:07, :37) 깨워 두고
     # 그 시(1시간 단위)에 이미 돌았으면 건너뛴다.
-    # 한국 시간(KST) 09:07 ~ 21:37 (UTC 00~12시) → 09~21시 매시간 1번 실행
-    - cron: "7,37 0-12 * * *"
+    # KST 13시 = UTC 04시, KST 22시 = UTC 13시
+    - cron: "7,37 4,13 * * *"
   workflow_dispatch: # 수동 실행 (누르면 항상 실행)
 
 jobs:
@@ -47,6 +48,19 @@ jobs:
       contents: write # 리포지토리에 푸시할 권한 필요
 
     steps:
+    - name: 랜덤 대기 (예약 실행일 때만, 같은 시간대 안에서)
+      if: github.event_name == 'schedule'
+      run: |
+        MIN=$((10#$(date -u +%M)))
+        ROOM=$((50 - MIN))          # 그 시간의 50분까지는 수집을 시작하도록
+        if [ "$ROOM" -gt 0 ]; then
+          WAIT=$((RANDOM % (ROOM + 1)))
+          echo "현재 :$MIN분 → ${WAIT}분 대기 후 수집"
+          sleep $((WAIT * 60))
+        else
+          echo "현재 :$MIN분 → 대기 없이 바로 수집"
+        fi
+
     - name: 체크아웃
       uses: actions/checkout@v4
       with:

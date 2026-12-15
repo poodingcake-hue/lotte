@@ -18,7 +18,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 
-COLLECT_DAYS = 10  # 오늘부터 수집할 일수
+COLLECT_DAYS = 9  # 오늘 포함 수집할 일수 (오늘 ~ 8일 뒤)
 
 LIVE_URL = "https://www.lotteimall.com/main/scheduleLive.lotte?bdDate={}"
 HEADERS = {
@@ -175,7 +175,7 @@ def save_to_data_json(scraped_data):
     if kept_schedules:
         print(f'  미수집 날짜 기존 편성 유지 {len(kept_schedules)}건 ({", ".join(kept_dates)})')
     if len(scraped_dates) < 2:
-        print(f'⚠️ 경고: {len(scraped_dates)}일치만 수집됨 (목표 {COLLECT_DAYS}일). 사이트 구조나 탭 클릭을 확인하세요.')
+        print(f'⚠️ 경고: {len(scraped_dates)}일치만 수집됨 (목표 {COLLECT_DAYS}일). 사이트 응답(scheduleLive.lotte)을 확인하세요.')
     return len(scraped_dates)
 
 if __name__ == "__main__":
