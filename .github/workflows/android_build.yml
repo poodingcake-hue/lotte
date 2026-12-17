@@ -1,0 +1,73 @@
+name: Build Android App
+
+# android/ 폴더가 바뀌면 편성표 앱(APK)을 빌드해서
+# Releases의 'android-app'에 올린다. 휴대폰에서는 아래 주소로 받는다:
+# https://github.com/poodingcake-hue/lotte/releases/download/android-app/lotte-schedule.apk
+# (빌드만 GitHub에서 하고, 롯데 편성 수집은 휴대폰에서 한다.)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android_build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: android-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # 서명 키 커밋 + 릴리스 업로드
+
+    steps:
+    - name: 체크아웃
+      uses: actions/checkout@v4
+
+    - name: 자바 17 설정
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "17"
+
+    - name: 서명 키 준비 (없으면 한 번만 생성해서 저장소에 저장)
+      # 개인용 앱이라 업데이트 설치가 되도록 항상 같은 키로 서명한다.
+      run: |
+        KS=android/app/lotte.keystore
+        if [ -f "$KS" ]; then echo "기존 서명 키 사용"; exit 0; fi
+        keytool -genkeypair -keystore "$KS" -alias lotte -keyalg RSA -keysize 2048 \
+          -validity 36500 -storepass lotte-schedule -keypass lotte-schedule \
+          -dname "CN=lotte-schedule"
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add "$KS"
+        git commit -m "chore: 안드로이드 앱 서명 키 생성"
+        for i in 1 2 3; do
+          git pull --rebase origin main && git push && exit 0
+          git rebase --abort || true; sleep 5
+        done
+        exit 1
+
+    - name: 그래들 설정
+      uses: gradle/actions/setup-gradle@v4
+      with:
+        gradle-version: "8.9"
+
+    - name: 테스트 (data.json 형식이 파이썬 버전과 같은지) + 빌드
+      run: gradle -p android --no-daemon testReleaseUnitTest assembleRelease
+
+    - name: 릴리스에 APK 올리기
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        cp android/app/build/outputs/apk/release/app-release.apk lotte-schedule.apk
+        if ! gh release view android-app >/dev/null 2>&1; then
+          gh release create android-app --title "롯데 편성표 앱" \
+            --notes "휴대폰에서 lotte-schedule.apk를 받아 설치하세요. 새 버전은 같은 주소에 덮어써집니다." \
+            --target main
+        fi
+        gh release upload android-app lotte-schedule.apk --clobber
+        echo "버전 1.0.${{ github.run_number }} 업로드 완료"
