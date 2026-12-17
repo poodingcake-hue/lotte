@@ -72,7 +72,7 @@ npx wrangler d1 time-travel info lotte-db
 
 | 워크플로 | 주기 | 비고 |
 |---|---|---|
-| `update_schedule.yml` | 하루 2번 (13시대·22시대 KST, 시간대 안 랜덤) | 라이브TV 편성표 9일치 크롤링 |
+| `update_schedule.yml` | 수동 실행만 | 롯데가 GitHub 서버 요청을 거절해서 예약 실행 중단. 편성표는 PC에서 `편성표_업데이트.bat`(`scripts/run_local.py`)로 수집·푸시 |
 | `update_weather.yml` | 매시간 | 기상청 예보 |
 | `deploy.yml` | push + 위 두 워크플로 완료 시 | GitHub Pages |
 | `auto_backup.yml` | 매일 03:00 KST | **현재 계속 실패 중** |
