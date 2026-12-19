@@ -3240,19 +3240,6 @@
       "isMaster": false
     },
     {
-      "code": "12880856",
-      "image": "",
-      "brand": "",
-      "name": "[상시가 119,000원] FAUX 스웨이드 다운 자켓",
-      "category": "",
-      "colors": "",
-      "sizes": "",
-      "date": "2026-12-19 22:30",
-      "dateKey": "2026-12-19",
-      "location": "-",
-      "isMaster": false
-    },
-    {
       "code": "5002796368101",
       "image": "",
       "brand": "",
@@ -3266,10 +3253,10 @@
       "isMaster": false
     },
     {
-      "code": "12926341",
+      "code": "12876260",
       "image": "",
       "brand": "",
-      "name": "[조르쥬 레쉬] (런칭가 178,000원) 26FW 화이트 캐시미어100 가디건 2종 (그레이+선택1)",
+      "name": "[바이브리짓] (런칭가 50,000원) 울100 헤어리 체크 머플러",
       "category": "",
       "colors": "",
       "sizes": "",
@@ -3279,10 +3266,10 @@
       "isMaster": false
     },
     {
-      "code": "12926691",
+      "code": "12880856",
       "image": "",
       "brand": "",
-      "name": "[조르쥬 레쉬] (런칭가 69,900원)26FW 헤링본 기모 팬츠 3종",
+      "name": "[상시가 119,000원] FAUX 스웨이드 다운 자켓",
       "category": "",
       "colors": "",
       "sizes": "",
@@ -3296,19 +3283,6 @@
       "image": "",
       "brand": "",
       "name": "[바이브리짓] 26FW 브러쉬드 웜기모 니팅 팬츠 3종",
-      "category": "",
-      "colors": "",
-      "sizes": "",
-      "date": "2026-12-19 22:30",
-      "dateKey": "2026-12-19",
-      "location": "-",
-      "isMaster": false
-    },
-    {
-      "code": "12876260",
-      "image": "",
-      "brand": "",
-      "name": "[바이브리짓] (런칭가 50,000원) 울100 헤어리 체크 머플러",
       "category": "",
       "colors": "",
       "sizes": "",
@@ -3344,6 +3318,19 @@
       "isMaster": false
     },
     {
+      "code": "5003764943101",
+      "image": "",
+      "brand": "",
+      "name": "[시슬리] 울캐시미어 블렌디드 버킷햇 장갑 SET",
+      "category": "",
+      "colors": "",
+      "sizes": "",
+      "date": "2026-12-19 22:30",
+      "dateKey": "2026-12-19",
+      "location": "-",
+      "isMaster": false
+    },
+    {
       "code": "5003758591101",
       "image": "",
       "brand": "",
@@ -3357,10 +3344,23 @@
       "isMaster": false
     },
     {
-      "code": "5003764943101",
+      "code": "12926341",
       "image": "",
       "brand": "",
-      "name": "[시슬리] 울캐시미어 블렌디드 버킷햇 장갑 SET",
+      "name": "[조르쥬 레쉬] (런칭가 178,000원) 26FW 화이트 캐시미어100 가디건 2종 (그레이+선택1)",
+      "category": "",
+      "colors": "",
+      "sizes": "",
+      "date": "2026-12-19 22:30",
+      "dateKey": "2026-12-19",
+      "location": "-",
+      "isMaster": false
+    },
+    {
+      "code": "12926691",
+      "image": "",
+      "brand": "",
+      "name": "[조르쥬 레쉬] (런칭가 69,900원)26FW 헤링본 기모 팬츠 3종",
       "category": "",
       "colors": "",
       "sizes": "",
